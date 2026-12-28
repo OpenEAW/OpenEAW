@@ -180,7 +180,7 @@ std::vector<double> solve_polynomial(double y, std::span<const double> coefficie
     // errors in floating-point arithmethic (see Wilkinson's Polynomial). They'd need
     // arbitrary-precision decimal math types. This is simply too much, and the need for games to
     // solve fifth-degree-or-higher polynomials is quite low, so we just don't support it.
-    assert(coefficients.size() >= 1 && coefficients.size() < 5);
+    assert(coefficients.size() >= 1 && coefficients.size() <= 5);
 
     // The number of coefficients is always 1 + the polynomial degree.
     const std::size_t degree = coefficients.size() - 1;
