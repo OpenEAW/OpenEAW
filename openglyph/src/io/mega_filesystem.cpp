@@ -5,6 +5,8 @@
 #include <openglyph/io/mega_filesystem.hpp>
 #include <openglyph/parser/xml_parser.hpp>
 
+#include <exception>
+
 namespace openglyph::io {
 const khepri::log::Logger LOG("megafs");
 
@@ -48,7 +50,14 @@ void MegaFileSystem::parse_index_file(const std::filesystem::path& data_path,
             if (!std::filesystem::exists(full_path)) {
                 LOG.error("Cannot open megafile \"{}\"", sub_path);
             } else {
-                m_mega_files.push_back(std::make_unique<MegaFile>(full_path));
+                try {
+                    m_mega_files.push_back(std::make_unique<MegaFile>(full_path));
+                } catch (const std::exception& e) {
+                    // A corrupt archive is skipped, so one bad megafile does not keep the rest
+                    // of the asset layer from loading. This also covers std::filesystem errors,
+                    // such as the archive disappearing between the check above and the open.
+                    LOG.error("Cannot open megafile \"{}\": {}", sub_path, e.what());
+                }
             }
         }
     }

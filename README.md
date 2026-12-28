@@ -41,5 +41,9 @@ ctest --preset conan-debug
 ```
 This will build OpenEAW in Debug mode, but use Release builds for its dependencies.
 
+## Tools
+
+OpenEAW ships command-line tools for working with the game's data. See [docs/tools.md](docs/tools.md) for the list and usage.
+
 ## Contributing
 Please refer to the [Code of Conduct](CODE_OF_CONDUCT.md) and the [Contributing guidelines](CONTRIBUTING.md).

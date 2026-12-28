@@ -57,3 +57,6 @@ install(
 
 add_subdirectory(khepri)
 add_subdirectory(openglyph)
+
+enable_testing()
+add_subdirectory(tools)
