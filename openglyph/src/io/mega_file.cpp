@@ -62,7 +62,7 @@ public:
 private:
     const MegaFile::SubFileInfo info;
     khepri::io::File*           m_mega_file;
-    std::uint64_t               m_local_read_offset;
+    std::uint64_t               m_local_read_offset{0};
 };
 
 MegaFile::MegaFile(const std::filesystem::path& mega_file_path)
