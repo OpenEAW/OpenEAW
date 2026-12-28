@@ -5,6 +5,11 @@
 #include <openglyph/io/mega_file.hpp>
 
 #include <algorithm>
+#include <cstdint>
+#include <filesystem>
+#include <stdexcept>
+#include <string>
+#include <string_view>
 
 namespace openglyph::io {
 
@@ -69,6 +74,34 @@ MegaFile::MegaFile(const std::filesystem::path& mega_file_path)
     : m_file(std::make_unique<khepri::io::File>(mega_file_path, khepri::io::OpenMode::read))
 {
     std::tie(m_filenames, m_fileinfo) = extract_metadata();
+
+    // A payload must lie entirely inside the archive, so a corrupt file_offset / file_size pair
+    // is refused before any entry is handed out.
+    const std::uintmax_t archive_size = std::filesystem::file_size(mega_file_path);
+
+    m_files.reserve(m_fileinfo.size());
+    for (const auto& info : m_fileinfo) {
+        verify(info.file_name_index < m_filenames.size());
+        verify(static_cast<std::uintmax_t>(info.file_offset) + info.file_size <= archive_size);
+
+        // m_filenames is reserved to its exact size in #extract_metadata(), so its strings are
+        // never moved by a reallocation; their buffers stay valid for our lifetime.
+        m_files.push_back({std::string_view{m_filenames[info.file_name_index]}, info.file_size});
+    }
+}
+
+std::span<const MegaFile::FileEntry> MegaFile::files() const noexcept
+{
+    return m_files;
+}
+
+std::unique_ptr<khepri::io::Stream> MegaFile::open_file(std::size_t index)
+{
+    if (index >= m_fileinfo.size()) {
+        throw std::out_of_range("entry index " + std::to_string(index) + " is out of range");
+    }
+
+    return std::make_unique<SubFile>(m_fileinfo[index], m_file.get());
 }
 
 std::unique_ptr<khepri::io::Stream> MegaFile::open_file(const std::filesystem::path& path)

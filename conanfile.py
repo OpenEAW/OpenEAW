@@ -46,7 +46,7 @@ class OpenEawConan(ConanFile):
         self.tool_requires("cmake/[>=4.0 <5.0]")
         self.test_requires("gtest/[>=1.0 <2.0]")
 
-    exports_sources = "CMakeLists.txt", "openglyph/*", "khepri/*", "src/*"
+    exports_sources = "CMakeLists.txt", "openglyph/*", "khepri/*", "src/*", "tools/*"
 
     def layout(self):
         cmake_layout(self)

@@ -4,3 +4,4 @@
 /test_package/build
 /CMakeUserPresets.json
 /cmake-build-*
+__pycache__
