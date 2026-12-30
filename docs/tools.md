@@ -44,3 +44,45 @@ An entry that escapes the output directory — an absolute path, or a `..` compo
 A payload that runs past the end of the archive is refused when the archive is opened, before the tool looks at any entry, so it also writes nothing. This is reported as `error: invalid format`, without naming the entry.
 
 The tool exits with code 0 on success, and with code 1 on any error, printing `error: <message>` to stderr. Extracted paths are printed to stdout, one path per line, in archive index order.
+
+## mtdinfo
+
+`mtdinfo` gets the rectangle of one texture, or every texture, out of a MegaTexture index file (`.mtd`). Each invocation works on a single index file.
+
+### Usage
+
+```
+mtdinfo [-h] [-t TEXTURE] MTD
+```
+
+### Options
+
+| Option | Description |
+|-|-|
+| `-h` | Display the help text and exit. |
+| `-t TEXTURE` | The texture to report, as stored in the index. If omitted, every texture is printed. |
+| `MTD` | The MegaTexture index file to read. |
+
+### Examples
+
+Print the rectangle of a single texture:
+```
+mtdinfo -t GUI_ship ui.mtd
+```
+
+Print every texture in the index:
+```
+mtdinfo ui.mtd
+```
+
+### Behaviour
+
+Texture names are matched case-insensitively: `-t ICON_02` finds the texture stored as `icon_02`, and the name is printed as stored in the index.
+
+When a name is stored twice, the first rectangle added for it is reported.
+
+Listing prints textures in the order they appear in the file, skipping duplicates: a name stored twice is printed once, with its first rectangle. Names differing only by case are duplicates, so the first spelling is printed once.
+
+An index with no textures prints nothing and exits 0; "no textures" is not an error. A truncated index, an index that cannot be opened, and a `-t` name that is not in the index are errors, reported as `error: texture not found: <name>` for a missing name.
+
+The tool exits with code 0 on success, and with code 1 on any error, printing `error: <message>` to stderr. Rectangles are printed to stdout, one line per texture, in the form `NAME x=<x> y=<y> width=<width> height=<height>`.
