@@ -77,9 +77,9 @@ const khepri::ui::Frame::TextureSource& Context::get_texture(std::string_view ui
     auto [it, inserted] = m_textures.emplace(ui_texture_name, khepri::ui::Frame::TextureSource{});
     if (inserted) {
         // The entry didn't exist yet, load the texture
-        if (const auto rect = m_mega_texture.texture_area(ui_texture_name)) {
+        if (const auto entry = m_mega_texture.find_texture(ui_texture_name)) {
             // Found it in the mega texture
-            it->second = {m_mega_texture_id, *rect};
+            it->second = {m_mega_texture_id, entry->rect};
         } else if (auto texture = m_asset_cache.get_texture(ui_texture_name)) {
             // Found it as a regular texture
             it->second = {m_ui_renderer.register_texture(texture),
