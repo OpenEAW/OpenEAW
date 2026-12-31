@@ -7,6 +7,8 @@
 #include <khepri/math/size.hpp>
 
 #include <memory>
+#include <optional>
+#include <span>
 #include <vector>
 
 namespace khepri::ui {
@@ -83,21 +85,36 @@ private:
     void on_mouse_scroll(const MouseScrollEvent& event);
     void on_key_event(const KeyEvent& event);
 
-    // Called by widgets when their visibility/enabled state changes
-    void update_cursor_target();
+    // Recomputes the hover chain at the current cursor position and dispatches the resulting
+    // out/over/leave/enter events. When pointer_moved is true the recompute was triggered by real
+    // cursor motion and a trailing MouseMoveEvent is dispatched as well; every other trigger
+    // (layout, visibility/enabled, canvas size, add/remove, capture release) passes false and
+    // dispatches hover transitions only.
+    void update_cursor_target(bool pointer_moved) noexcept;
 
     void render_widget(Widget& widget, Rect clip_rect) const noexcept;
 
     static void set_canvas_recursive(Widget& widget, Canvas* canvas) noexcept;
 
-    std::shared_ptr<Widget> find_mouse_target_widget(const MousePosition& point);
+    // Finds the chain of sibling widgets (root to deepest leaf) under the point. The chain is
+    // clip- and enabled/visible-filtered. Returns the chain when a widget was found,
+    // std::nullopt otherwise.
+    static std::optional<std::vector<Widget*>>
+    hit_test(std::span<const std::shared_ptr<Widget>> siblings, const Pointi& point,
+             Rect clip_rect);
 
-    std::shared_ptr<Widget> find_visible_widget(const std::vector<std::shared_ptr<Widget>>& widgets,
-                                                const Pointi&                               point);
+    // Returns the root-to-leaf widget chain for the cursor position, honoring capture.
+    std::vector<Widget*> hover_chain(const Pointi& point);
+
+    // Dispatches an event to the widget's on_event only (no capture phase or bubbling).
+    void dispatch_direct(Widget& widget, const Event& event);
+
+    // Diffs the previous and current hover chains and dispatches out/over/leave/enter, plus a
+    // trailing MouseMoveEvent on the new leaf only when pointer_moved is true.
+    void dispatch_cursor_change(const Pointi& position, std::span<Widget* const> old_chain,
+                                std::span<Widget* const> new_chain, bool pointer_moved);
 
     void send_event(Widget& widget, const Event& event);
-
-    static Widget* find_highest_inactive_widget(Widget& widget);
 
     void trickle_event_down(Widget& widget, const Event& event);
 
@@ -119,11 +136,15 @@ private:
     // Dynamic state
     //
 
-    // Current cursor position;
-    Pointi m_cursor_position;
+    // Current cursor position (starts at the canvas origin)
+    Pointi m_cursor_position{};
 
     // Current mouse-over widget, used to send mouse-enter/mouse-leave events
     std::weak_ptr<Widget> m_mouse_over_widget;
+
+    // Hover recompute guard: prevents re-entrant dispatch from handlers that relayout.
+    bool m_updating_hover{false};
+    bool m_hover_dirty{false};
 
     // Current widget that's capturing mouse events
     std::weak_ptr<Widget> m_capture_widget;

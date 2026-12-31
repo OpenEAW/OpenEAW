@@ -120,6 +120,9 @@ if (BUILD_TESTING)
         tests/matrix_test.cpp
         tests/polynomial_test.cpp
         tests/quaternion_test.cpp
+        tests/ui/canvas_event_test.cpp
+        tests/ui/button_test.cpp
+        tests/ui/scrollbar_test.cpp
     )
 
     target_link_Libraries(${PROJECT_NAME}Tests

@@ -2,8 +2,25 @@
 #include <khepri/ui/canvas.hpp>
 #include <khepri/utility/scope.hpp>
 
+#include <algorithm>
 #include <cassert>
+
 namespace khepri::ui {
+
+namespace {
+
+// Builds the root-to-leaf ancestor chain of a hovered widget leaf.
+std::vector<Widget*> ancestor_chain(Widget* leaf)
+{
+    std::vector<Widget*> chain;
+    for (Widget* widget = leaf; widget != nullptr; widget = widget->parent()) {
+        chain.push_back(widget);
+    }
+    std::reverse(chain.begin(), chain.end());
+    return chain;
+}
+
+} // namespace
 
 void Canvas::size(const Size& size) noexcept
 {
@@ -14,6 +31,10 @@ void Canvas::size(const Size& size) noexcept
         for (auto& widget : m_root_widgets) {
             widget->do_layout();
         }
+
+        // The cursor may now be over different widgets, re-check it. The cursor itself did not
+        // move, so this recompute dispatches hover transitions but no MouseMoveEvent.
+        update_cursor_target(false);
     }
 }
 
@@ -43,63 +64,105 @@ void Canvas::on_cursor_position(const MousePosition& position) noexcept
     Pointi p{position.x, position.y};
     if (m_cursor_position != p) {
         m_cursor_position = p;
-        update_cursor_target();
+        // This is the only trigger backed by real pointer motion.
+        update_cursor_target(true);
     }
 }
 
-void Canvas::update_cursor_target()
+void Canvas::update_cursor_target(bool pointer_moved) noexcept
 {
-    // Check which widget the cursor is hovering over and send appropriate enter/leave/over events
-    MousePosition cursor_position{m_cursor_position.x, m_cursor_position.y};
-    if (auto widget = find_mouse_target_widget(cursor_position)) {
-        if (auto w = m_mouse_over_widget.lock()) {
-            if (widget != w) {
-                send_event(*w, MouseLeaveEvent{cursor_position});
-                send_event(*widget, MouseEnterEvent{cursor_position});
-                m_mouse_over_widget = widget;
-            }
-        } else {
-            send_event(*widget, MouseEnterEvent{cursor_position});
-            m_mouse_over_widget = widget;
-        }
-        send_event(*widget, MouseMoveEvent{cursor_position});
-    } else if (auto w = m_mouse_over_widget.lock()) {
-        send_event(*w, MouseLeaveEvent{cursor_position});
-        m_mouse_over_widget.reset();
+    if (m_updating_hover) {
+        m_hover_dirty = true;
+        return;
     }
+
+    m_updating_hover = true;
+
+    // Bounded iterations prevent a handler that relayouts on every recompute from livelocking.
+    // On exhaustion, debug builds assert to make non-convergence observable; non-debug builds
+    // clear the dirty flag and leave hover at the last dispatched chain so the next legitimate
+    // recompute starts clean.
+    [[maybe_unused]] bool converged = false;
+    for (int i = 0; i < 16; ++i) {
+        m_hover_dirty = false;
+
+        const Pointi position  = m_cursor_position;
+        const auto   new_chain = hover_chain(position);
+
+        std::vector<Widget*> old_chain;
+        if (const auto old_leaf = m_mouse_over_widget.lock()) {
+            old_chain = ancestor_chain(old_leaf.get());
+        }
+
+        const bool same_chain = std::ranges::equal(old_chain, new_chain);
+
+        // A dirty recheck with a stable chain is a no-op (the first iteration already delivered
+        // the move for this cursor position).
+        if (i > 0 && same_chain) {
+            converged = true;
+            break;
+        }
+
+        // Publish the new leaf before dispatch so a nested recompute (from a handler that
+        // relayouts) diffs against the already-updated state instead of replaying this transition.
+        m_mouse_over_widget =
+            new_chain.empty() ? std::weak_ptr<Widget>{} : new_chain.back()->weak_from_this();
+
+        dispatch_cursor_change(position, old_chain, new_chain, pointer_moved);
+
+        if (!m_hover_dirty) {
+            converged = true;
+            break;
+        }
+    }
+
+    assert(converged && "hover recompute did not converge");
+    m_hover_dirty    = false;
+    m_updating_hover = false;
 }
 
 void Canvas::on_mouse_button(const MouseButtonEvent& event)
 {
     on_cursor_position(event.position);
-    if (auto widget = find_mouse_target_widget(event.position)) {
-        if (event.action == khepri::ui::MouseButtonAction::pressed) {
-            send_event(*widget, MousePressEvent{event.position, event.button, event.modifiers});
-        } else {
-            send_event(*widget, MouseReleaseEvent{event.position, event.button, event.modifiers});
-        }
 
-        // Now set focus to the first focusable ancestor of the clicked element
-        auto* w = widget.get();
-        while (w != nullptr && !w->can_focus()) {
-            w = w->parent();
-        }
+    const Pointi position{event.position.x, event.position.y};
+    const auto   chain = hover_chain(position);
+    if (chain.empty()) {
+        return;
+    }
 
-        if (w != nullptr) {
-            w->focus();
-        } else {
-            // If we don't find a focusable widget in the hierarchy, don't just clear focus so we
-            // maintain keyboard usability.
-        }
+    Widget* widget = chain.back();
+    if (event.action == khepri::ui::MouseButtonAction::pressed) {
+        send_event(*widget, MousePressEvent{event.position, event.button, event.modifiers});
+    } else {
+        send_event(*widget, MouseReleaseEvent{event.position, event.button, event.modifiers});
+    }
+
+    // Now set focus to the first focusable ancestor of the clicked element
+    Widget* w = widget;
+    while (w != nullptr && !w->can_focus()) {
+        w = w->parent();
+    }
+
+    if (w != nullptr) {
+        w->focus();
+    } else {
+        // If we don't find a focusable widget in the hierarchy, don't just clear focus so we
+        // maintain keyboard usability.
     }
 }
 
 void Canvas::on_mouse_scroll(const MouseScrollEvent& event)
 {
     on_cursor_position(event.position);
-    if (auto widget = find_mouse_target_widget(event.position)) {
-        send_event(*widget, MouseScrollEvent{event.position, event.scroll_x, event.scroll_y});
+
+    const Pointi position{event.position.x, event.position.y};
+    const auto   chain = hover_chain(position);
+    if (chain.empty()) {
+        return;
     }
+
+    send_event(*chain.back(), MouseScrollEvent{event.position, event.scroll_x, event.scroll_y});
 }
 
 void Canvas::on_key_event(const KeyEvent& event)
@@ -125,8 +188,8 @@ void Canvas::add(const std::shared_ptr<Widget>& widget)
     // Layout the widget and its children
     widget->do_layout();
 
-    // The added widget may now have mouse-over status, re-check it
-    update_cursor_target();
+    // The added widget may now have mouse-over status, re-check it (no pointer motion).
+    update_cursor_target(false);
 }
 
 void Canvas::remove(const std::shared_ptr<Widget>& widget)
@@ -139,8 +202,15 @@ void Canvas::remove(const std::shared_ptr<Widget>& widget)
     m_root_widgets.erase(it, m_root_widgets.end());
     set_canvas_recursive(*widget, nullptr);
 
-    // The removed widget may have had mouse-over status, re-check it
-    update_cursor_target();
+    // Capture held by a widget in the removed subtree is dropped: the subtree is detached from
+    // the canvas, so it can no longer receive the events the capture would retarget.
+    const auto capture_widget = m_capture_widget.lock();
+    if (capture_widget && capture_widget->m_canvas == nullptr) {
+        m_capture_widget.reset();
+    }
+
+    // The removed widget may have had mouse-over status, re-check it (no pointer motion).
+    update_cursor_target(false);
 }
 
 void Canvas::render()
@@ -179,63 +249,124 @@ void Canvas::render_widget(Widget& widget, Rect clip_rect) const noexcept
     }
 }
 
-// Finds the widget that should receive the mouse event at the specified point
-std::shared_ptr<Widget> Canvas::find_mouse_target_widget(const MousePosition& point)
+std::optional<std::vector<Widget*>>
+Canvas::hit_test(std::span<const std::shared_ptr<Widget>> siblings, const Pointi& point,
+                 Rect clip_rect)
 {
-    if (auto widget = m_capture_widget.lock()) {
-        return widget;
+    // The point must be inside the clip rect inherited from the widgets' ancestors. Clip rects
+    // only narrow, so a point outside the active clip cannot hit these siblings or their
+    // descendants. This is loop-invariant, so check it once.
+    if (!inside(point, clip_rect)) {
+        return std::nullopt;
     }
 
-    return find_visible_widget(m_root_widgets, {point.x, point.y});
+    // Scan in reverse because later siblings visually overlap earlier ones.
+    for (auto it = siblings.rbegin(); it != siblings.rend(); ++it) {
+        Widget* widget = it->get();
+
+        // Hidden and disabled widgets and their whole subtrees are transparent to hit testing.
+        if (!widget->visible() || !widget->enabled()) {
+            continue;
+        }
+
+        // The widget's own clip rect narrows the area in which its descendants are hit.
+        Rect child_clip_rect = clip_rect;
+        if (const auto widget_clip_rect = widget->clip()) {
+            const Rect layout               = widget->calculated_layout();
+            const Rect abs_widget_clip_rect = offset(*widget_clip_rect, {layout.x, layout.y});
+            const auto new_clip_rect        = intersect(clip_rect, abs_widget_clip_rect);
+            if (!new_clip_rect) {
+                // The widget's clip rect does not intersect the active clip rect, so neither
+                // the widget nor its descendants can be hit.
+                continue;
+            }
+            child_clip_rect = *new_clip_rect;
+        }
+
+        // Descendants are allowed to overflow this widget's layout (e.g. the deliberately 0x0
+        // ScrollPanel content container), so recurse before applying the layout-containment gate.
+        if (auto child_chain = hit_test(widget->children(), point, child_clip_rect)) {
+            // The child chain is root-to-leaf inside the subtree; prepend this widget to keep
+            // the whole chain root-to-leaf.
+            child_chain->insert(child_chain->begin(), widget);
+            return child_chain;
+        }
+
+        if (inside(point, widget->calculated_layout())) {
+            // No descendant is hit; this widget itself is the deepest target.
+            return std::vector<Widget*>{widget};
+        }
+
+        // Neither this widget nor a descendant contains the point; try the next sibling.
+    }
+    return std::nullopt;
 }
 
-// Finds the deepest visible widget in the tree at the specified point
-std::shared_ptr<Widget>
-Canvas::find_visible_widget(const std::vector<std::shared_ptr<Widget>>& widgets,
-                            const Pointi&                               point)
+std::vector<Widget*> Canvas::hover_chain(const Pointi& point)
 {
-    // Scan in reverse because later widgets visually overlap earlier widgets
-    for (auto it = widgets.rbegin(); it != widgets.rend(); ++it) {
-        if ((*it)->visible()) {
-            if (auto child_widget = find_visible_widget((*it)->m_children, point)) {
-                return child_widget;
-            }
+    if (const auto capture_widget = m_capture_widget.lock()) {
+        // Capture retargets the pointer to the capturing widget and its ancestors.
+        return ancestor_chain(capture_widget.get());
+    }
 
-            if (inside(point, (*it)->calculated_layout())) {
-                return *it;
-            }
+    const Rect canvas_clip_rect{0, 0, m_size.width, m_size.height};
+    if (const auto chain = hit_test(m_root_widgets, point, canvas_clip_rect)) {
+        return *chain;
+    }
+    return {};
+}
+
+void Canvas::dispatch_direct(Widget& widget, const Event& event)
+{
+    widget.on_event(event);
+}
+
+void Canvas::dispatch_cursor_change(const Pointi& position, std::span<Widget* const> old_chain,
+                                    std::span<Widget* const> new_chain, bool pointer_moved)
+{
+    Widget* old_leaf = old_chain.empty() ? nullptr : old_chain.back();
+    Widget* new_leaf = new_chain.empty() ? nullptr : new_chain.back();
+
+    // The common prefix of the chains stays hovered; mismatch stops at the first divergence.
+    const std::size_t common = static_cast<std::size_t>(
+        std::ranges::mismatch(old_chain, new_chain).in2 - new_chain.begin());
+
+    const MousePosition mouse_position{position.x, position.y};
+
+    // mouseout/mouseover are the bubbling pair and only fire when the deepest widget changes.
+    // An unchanged chain (e.g. while mouse capture is active) produces only the trailing move,
+    // and that move exists only for a recompute triggered by real pointer motion.
+    if (old_leaf != new_leaf) {
+        if (old_leaf != nullptr) {
+            send_event(*old_leaf, MouseOutEvent{mouse_position, new_leaf});
+        }
+        if (new_leaf != nullptr) {
+            send_event(*new_leaf, MouseOverEvent{mouse_position, old_leaf});
         }
     }
-    return nullptr;
+
+    // mouseleave: direct dispatch, leaf-up over the widgets that left the chain.
+    for (std::size_t i = old_chain.size(); i > common; --i) {
+        dispatch_direct(*old_chain[i - 1], MouseLeaveEvent{mouse_position, new_leaf});
+    }
+
+    // mouseenter: direct dispatch, root-down over the widgets that entered the chain.
+    for (std::size_t i = common; i < new_chain.size(); ++i) {
+        dispatch_direct(*new_chain[i], MouseEnterEvent{mouse_position, old_leaf});
+    }
+
+    // The trailing move reports actual pointer motion only. Hover recomputes triggered by layout,
+    // visibility, capture release, etc. must not synthesize a move (a pressed track button would
+    // otherwise interpret the recompute position as a drag).
+    if (pointer_moved && new_leaf != nullptr) {
+        send_event(*new_leaf, MouseMoveEvent{mouse_position});
+    }
 }
 
 void Canvas::send_event(Widget& widget, const Event& event)
 {
-    // Find the highest inactive (hidden and/or disabled) widget above the target widget.
-    // If found, its parent will receive the event.
-    class Widget* event_target = &widget;
-    /*    if (auto* highest_inactive = find_highest_inactive_widget(widget)) {
-            event_target = highest_inactive->m_parent;
-        }*/
-
-    if (event_target != nullptr) {
-        // Send the event
-        trickle_event_down(*event_target, event);
-        bubble_event_up(*event_target, event);
-    }
-}
-
-Widget* Canvas::find_highest_inactive_widget(Widget& widget)
-{
-    if (widget.m_parent) {
-        if (auto* result = find_highest_inactive_widget(*widget.m_parent)) {
-            return result;
-        }
-    }
-    if (!widget.enabled() || !widget.visible()) {
-        return &widget;
-    }
-    return nullptr;
+    trickle_event_down(widget, event);
+    bubble_event_up(widget, event);
 }
 
 void Canvas::trickle_event_down(Widget& widget, const Event& event)
@@ -295,8 +426,9 @@ void Canvas::release_capture(const Widget& widget)
     if (m_capture_widget.lock().get() == &widget) {
         m_capture_widget.reset();
 
-        // We may now be above another widget; notify them
-        update_cursor_target();
+        // We may now be above another widget; notify them. Capture release is not pointer motion,
+        // so only hover transitions are dispatched.
+        update_cursor_target(false);
     }
 }
 

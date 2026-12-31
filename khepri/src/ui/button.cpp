@@ -1,3 +1,4 @@
+#include <khepri/math/rect.hpp>
 #include <khepri/ui/button.hpp>
 
 namespace khepri::ui {
@@ -62,8 +63,11 @@ void Button::on_event(const Event& e)
             m_pressed = false;
             release_capture();
             apply_active_style();
-            // A click can only happen if the cursor is over the button
-            if (m_mouse_over && mre->button == MouseButton::left) {
+            // A click can only happen if the cursor is over the button and the release is inside
+            // it, even when mouse capture delivered the release to this widget.
+            const Pointi release_position{mre->cursor_position.x, mre->cursor_position.y};
+            if (m_mouse_over && mre->button == MouseButton::left &&
+                inside(release_position, calculated_layout())) {
                 // It's a click
                 for (const auto& listener : m_click_listeners) {
                     listener();
