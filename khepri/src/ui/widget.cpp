@@ -14,6 +14,11 @@ void Widget::layout(const Layout& layout) noexcept
 {
     m_layout = layout;
     do_layout();
+    if (m_canvas) {
+        // We want the canvas to re-evaluate the target of mouse events. A relayout is not pointer
+        // motion, so the recompute dispatches hover transitions but no MouseMoveEvent.
+        m_canvas->update_cursor_target(false);
+    }
 }
 
 void Widget::visible(bool visible) noexcept
@@ -21,8 +26,8 @@ void Widget::visible(bool visible) noexcept
     if (m_visible != visible) {
         m_visible = visible;
         if (m_canvas) {
-            // We want the canvas to re-evaluate the target of mouse events
-            m_canvas->update_cursor_target();
+            // We want the canvas to re-evaluate the target of mouse events (no pointer motion).
+            m_canvas->update_cursor_target(false);
         }
     }
 }
@@ -32,8 +37,8 @@ void Widget::enabled(bool enabled) noexcept
     if (m_enabled != enabled) {
         m_enabled = enabled;
         if (m_canvas) {
-            // We want the canvas to re-evaluate the target of mouse events
-            m_canvas->update_cursor_target();
+            // We want the canvas to re-evaluate the target of mouse events (no pointer motion).
+            m_canvas->update_cursor_target(false);
         }
     }
 }

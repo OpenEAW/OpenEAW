@@ -7,6 +7,8 @@
 
 namespace khepri::ui {
 
+class Widget;
+
 // The position of the cursor relative to the window's render area, in pixels.
 struct MousePosition
 {
@@ -244,18 +246,45 @@ public:
     virtual bool handle_event(const InputEvent& event) = 0;
 };
 
-/// Event: mouse cursor leaves a widget
+/// Event: the cursor moves onto a widget or one of its descendants (bubbles, like HTML
+/// "mouseover").
+struct MouseOverEvent
+{
+    /// The cursor position
+    MousePosition cursor_position;
+
+    /// The widget the cursor came from, or nullptr when entering the canvas.
+    const Widget* from{nullptr};
+};
+
+/// Event: the cursor moves off a widget or one of its descendants (bubbles, like HTML "mouseout").
+struct MouseOutEvent
+{
+    /// The cursor position
+    MousePosition cursor_position;
+
+    /// The widget the cursor is moving to, or nullptr when leaving the canvas.
+    const Widget* to{nullptr};
+};
+
+/// Event: mouse cursor leaves a widget (non-bubbling, like HTML "mouseleave")
 struct MouseLeaveEvent
 {
     /// The cursor position
     MousePosition cursor_position;
+
+    /// The widget the cursor is moving to, or nullptr when leaving the canvas.
+    const Widget* to{nullptr};
 };
 
-/// Event: mouse cursor enters a widget
+/// Event: mouse cursor enters a widget (non-bubbling, like HTML "mouseenter")
 struct MouseEnterEvent
 {
     /// The cursor position
     MousePosition cursor_position;
+
+    /// The widget the cursor came from, or nullptr when entering the canvas.
+    const Widget* from{nullptr};
 };
 
 /// Event: mouse button is pressed
@@ -313,9 +342,9 @@ struct LoseFocusEvent
 {};
 
 /// A UI event
-using Event = std::variant<MouseMoveEvent, MouseEnterEvent, MouseLeaveEvent, MousePressEvent,
-                           MouseReleaseEvent, MouseScrollEvent, KeyPressEvent, KeyReleaseEvent,
-                           GainFocusEvent, LoseFocusEvent>;
+using Event = std::variant<MouseMoveEvent, MouseOverEvent, MouseOutEvent, MouseEnterEvent,
+                           MouseLeaveEvent, MousePressEvent, MouseReleaseEvent, MouseScrollEvent,
+                           KeyPressEvent, KeyReleaseEvent, GainFocusEvent, LoseFocusEvent>;
 
 class EventHandler
 {
