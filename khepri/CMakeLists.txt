@@ -122,6 +122,7 @@ if (BUILD_TESTING)
         tests/quaternion_test.cpp
         tests/ui/canvas_event_test.cpp
         tests/ui/button_test.cpp
+        tests/ui/combobox_test.cpp
         tests/ui/scrollbar_test.cpp
     )
 

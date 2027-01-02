@@ -4,17 +4,18 @@
 
 #include <algorithm>
 #include <cassert>
+#include <utility>
 
 namespace khepri::ui {
 
 namespace {
 
 // Builds the root-to-leaf ancestor chain of a hovered widget leaf.
-std::vector<Widget*> ancestor_chain(Widget* leaf)
+std::vector<std::shared_ptr<Widget>> ancestor_chain(Widget* leaf)
 {
-    std::vector<Widget*> chain;
+    std::vector<std::shared_ptr<Widget>> chain;
     for (Widget* widget = leaf; widget != nullptr; widget = widget->parent()) {
-        chain.push_back(widget);
+        chain.push_back(widget->shared_from_this());
     }
     std::reverse(chain.begin(), chain.end());
     return chain;
@@ -89,7 +90,7 @@ void Canvas::update_cursor_target(bool pointer_moved) noexcept
         const Pointi position  = m_cursor_position;
         const auto   new_chain = hover_chain(position);
 
-        std::vector<Widget*> old_chain;
+        std::vector<std::shared_ptr<Widget>> old_chain;
         if (const auto old_leaf = m_mouse_over_widget.lock()) {
             old_chain = ancestor_chain(old_leaf.get());
         }
@@ -105,8 +106,7 @@ void Canvas::update_cursor_target(bool pointer_moved) noexcept
 
         // Publish the new leaf before dispatch so a nested recompute (from a handler that
         // relayouts) diffs against the already-updated state instead of replaying this transition.
-        m_mouse_over_widget =
-            new_chain.empty() ? std::weak_ptr<Widget>{} : new_chain.back()->weak_from_this();
+        m_mouse_over_widget = new_chain.empty() ? std::weak_ptr<Widget>{} : new_chain.back();
 
         dispatch_cursor_change(position, old_chain, new_chain, pointer_moved);
 
@@ -131,7 +131,7 @@ void Canvas::on_mouse_button(const MouseButtonEvent& event)
         return;
     }
 
-    Widget* widget = chain.back();
+    Widget* widget = chain.back().get();
     if (event.action == khepri::ui::MouseButtonAction::pressed) {
         send_event(*widget, MousePressEvent{event.position, event.button, event.modifiers});
     } else {
@@ -249,7 +249,7 @@ void Canvas::render_widget(Widget& widget, Rect clip_rect) const noexcept
     }
 }
 
-std::optional<std::vector<Widget*>>
+std::optional<std::vector<std::shared_ptr<Widget>>>
 Canvas::hit_test(std::span<const std::shared_ptr<Widget>> siblings, const Pointi& point,
                  Rect clip_rect)
 {
@@ -262,7 +262,7 @@ Canvas::hit_test(std::span<const std::shared_ptr<Widget>> siblings, const Pointi
 
     // Scan in reverse because later siblings visually overlap earlier ones.
     for (auto it = siblings.rbegin(); it != siblings.rend(); ++it) {
-        Widget* widget = it->get();
+        const auto& widget = *it;
 
         // Hidden and disabled widgets and their whole subtrees are transparent to hit testing.
         if (!widget->visible() || !widget->enabled()) {
@@ -294,7 +294,7 @@ Canvas::hit_test(std::span<const std::shared_ptr<Widget>> siblings, const Pointi
 
         if (inside(point, widget->calculated_layout())) {
             // No descendant is hit; this widget itself is the deepest target.
-            return std::vector<Widget*>{widget};
+            return std::vector<std::shared_ptr<Widget>>{widget};
         }
 
         // Neither this widget nor a descendant contains the point; try the next sibling.
@@ -302,7 +302,7 @@ Canvas::hit_test(std::span<const std::shared_ptr<Widget>> siblings, const Pointi
     return std::nullopt;
 }
 
-std::vector<Widget*> Canvas::hover_chain(const Pointi& point)
+std::vector<std::shared_ptr<Widget>> Canvas::hover_chain(const Pointi& point)
 {
     if (const auto capture_widget = m_capture_widget.lock()) {
         // Capture retargets the pointer to the capturing widget and its ancestors.
@@ -310,8 +310,8 @@ std::vector<Widget*> Canvas::hover_chain(const Pointi& point)
     }
 
     const Rect canvas_clip_rect{0, 0, m_size.width, m_size.height};
-    if (const auto chain = hit_test(m_root_widgets, point, canvas_clip_rect)) {
-        return *chain;
+    if (auto chain = hit_test(m_root_widgets, point, canvas_clip_rect)) {
+        return std::move(*chain);
     }
     return {};
 }
@@ -321,11 +321,13 @@ void Canvas::dispatch_direct(Widget& widget, const Event& event)
     widget.on_event(event);
 }
 
-void Canvas::dispatch_cursor_change(const Pointi& position, std::span<Widget* const> old_chain,
-                                    std::span<Widget* const> new_chain, bool pointer_moved)
+void Canvas::dispatch_cursor_change(const Pointi&                            position,
+                                    std::span<const std::shared_ptr<Widget>> old_chain,
+                                    std::span<const std::shared_ptr<Widget>> new_chain,
+                                    bool                                     pointer_moved)
 {
-    Widget* old_leaf = old_chain.empty() ? nullptr : old_chain.back();
-    Widget* new_leaf = new_chain.empty() ? nullptr : new_chain.back();
+    Widget* old_leaf = old_chain.empty() ? nullptr : old_chain.back().get();
+    Widget* new_leaf = new_chain.empty() ? nullptr : new_chain.back().get();
 
     // The common prefix of the chains stays hovered; mismatch stops at the first divergence.
     const std::size_t common = static_cast<std::size_t>(
