@@ -81,7 +81,7 @@ public:
                 std::make_unique<DialogType>(*dialog_obj, std::forward<Args>(args)...);
 
             if (!m_active_dialogs.empty()) {
-                m_active_dialogs.back().controller->on_deactivated();
+                m_active_dialogs.back()->controller->on_deactivated();
             }
 
             auto modal_container = std::make_shared<khepri::ui::Frame>(khepri::ui::Layout::fill());
@@ -90,17 +90,18 @@ public:
             dialog_obj->add_close_listener(
                 [this, modal_container, dialog_ptr = dialog_obj.get()]() {
                     assert(!m_active_dialogs.empty());
-                    assert(m_active_dialogs.back().dialog.get() == dialog_ptr);
-                    m_active_dialogs.back().controller->on_deactivated();
+                    assert(m_active_dialogs.back()->dialog.get() == dialog_ptr);
+                    m_active_dialogs.back()->controller->on_deactivated();
                     m_active_dialogs.pop_back();
                     if (!m_active_dialogs.empty()) {
-                        m_active_dialogs.back().controller->on_activated();
+                        m_active_dialogs.back()->controller->on_activated();
                     }
                     m_canvas.remove(modal_container);
                 });
 
-            m_active_dialogs.push_back({std::move(dialog_obj), std::move(controller)});
-            m_active_dialogs.back().controller->on_activated();
+            m_active_dialogs.push_back(
+                std::make_shared<DialogState>(std::move(dialog_obj), std::move(controller)));
+            m_active_dialogs.back()->controller->on_activated();
 
             m_canvas.add(modal_container);
         }
@@ -145,7 +146,7 @@ private:
         std::unique_ptr<DialogController> controller;
     };
 
-    std::vector<DialogState> m_active_dialogs;
+    std::vector<std::shared_ptr<DialogState>> m_active_dialogs;
 };
 
 } // namespace openglyph::ui

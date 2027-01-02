@@ -5,7 +5,7 @@ find_package(rapidxml REQUIRED)
 
 add_library(${PROJECT_NAME}
     src/assets/asset_cache.cpp
-    src/assets/asset_loader.cpp
+    src/assets/file_asset_loader.cpp
     src/assets/mega_texture.cpp
     src/assets/string_database.cpp
     src/assets/io/map.cpp
@@ -52,3 +52,25 @@ target_include_directories(${PROJECT_NAME}
 )
 
 add_library(openglyph::openglyph ALIAS OpenGlyph)
+
+#
+# Tests
+#
+include(CTest)
+if (BUILD_TESTING)
+    find_package(GTest REQUIRED)
+
+    include(GoogleTest)
+
+    add_executable(${PROJECT_NAME}Tests
+        tests/dialog_close_test.cpp
+    )
+
+    target_link_libraries(${PROJECT_NAME}Tests
+        PRIVATE
+            ${PROJECT_NAME}
+            GTest::gmock_main
+    )
+
+    gtest_discover_tests(${PROJECT_NAME}Tests)
+endif()

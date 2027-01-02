@@ -2,7 +2,7 @@
 #include <khepri/log/log.hpp>
 #include <khepri/utility/string.hpp>
 
-#include <openglyph/assets/asset_loader.hpp>
+#include <openglyph/assets/file_asset_loader.hpp>
 #include <openglyph/io/mega_filesystem.hpp>
 
 #include <array>
@@ -31,7 +31,7 @@ fs::path base_path()
  * 2. From a MegaFile archive using `MegaFileSystem`.
  *
  */
-class AssetLoader::AssetLayer
+class FileAssetLoader::AssetLayer
 {
 public:
     explicit AssetLayer(const std::filesystem::path& data_path);
@@ -67,9 +67,9 @@ private:
     io::MegaFileSystem    m_megafs;
 };
 
-AssetLoader::~AssetLoader() = default;
+FileAssetLoader::~FileAssetLoader() = default;
 
-AssetLoader::AssetLoader(std::vector<fs::path> data_paths)
+FileAssetLoader::FileAssetLoader(std::vector<fs::path> data_paths)
 {
     m_asset_layers.reserve(data_paths.size());
     for (const fs::path& data_path : data_paths) {
@@ -77,61 +77,61 @@ AssetLoader::AssetLoader(std::vector<fs::path> data_paths)
     }
 }
 
-std::unique_ptr<khepri::io::Stream> AssetLoader::open_config(std::string_view name)
+std::unique_ptr<khepri::io::Stream> FileAssetLoader::open_config(std::string_view name)
 {
     const std::array<std::string_view, 1> extensions{"XML"};
     return open_file(base_path() / "XML", name, extensions);
 }
 
-std::unique_ptr<khepri::io::Stream> AssetLoader::open_texture(std::string_view name)
+std::unique_ptr<khepri::io::Stream> FileAssetLoader::open_texture(std::string_view name)
 {
     const std::array<std::string_view, 2> extensions{"DDS", "TGA"};
     return open_file(base_path() / "Art" / "Textures", name, extensions);
 }
 
-std::unique_ptr<khepri::io::Stream> AssetLoader::open_mega_texture(std::string_view name)
+std::unique_ptr<khepri::io::Stream> FileAssetLoader::open_mega_texture(std::string_view name)
 {
     const std::array<std::string_view, 1> extensions{"MTD"};
     return open_file(base_path() / "Art" / "Textures", name, extensions);
 }
 
-std::unique_ptr<khepri::io::Stream> AssetLoader::open_model(std::string_view name)
+std::unique_ptr<khepri::io::Stream> FileAssetLoader::open_model(std::string_view name)
 {
     const std::array<std::string_view, 1> extensions{"ALO"};
     return open_file(base_path() / "Art" / "Models", name, extensions);
 }
 
-std::unique_ptr<khepri::io::Stream> AssetLoader::open_shader(std::string_view name)
+std::unique_ptr<khepri::io::Stream> FileAssetLoader::open_shader(std::string_view name)
 {
     const std::array<std::string_view, 1> extensions{"HLSL"};
     return open_file(base_path() / "Art" / "Shaders", name, extensions);
 }
 
-std::unique_ptr<khepri::io::Stream> AssetLoader::open_map(std::string_view name)
+std::unique_ptr<khepri::io::Stream> FileAssetLoader::open_map(std::string_view name)
 {
     const std::array<std::string_view, 1> extensions{"TED"};
     return open_file(base_path() / "Art" / "Maps", name, extensions);
 }
 
-std::unique_ptr<khepri::io::Stream> AssetLoader::open_font(std::string_view name)
+std::unique_ptr<khepri::io::Stream> FileAssetLoader::open_font(std::string_view name)
 {
     const std::array<std::string_view, 1> extensions{"TTF"};
     return open_file(base_path() / "Resources", name, extensions);
 }
 
-std::unique_ptr<khepri::io::Stream> AssetLoader::open_resource(std::string_view name)
+std::unique_ptr<khepri::io::Stream> FileAssetLoader::open_resource(std::string_view name)
 {
     return open_file(base_path() / "Resources", name, {});
 }
 
-std::unique_ptr<khepri::io::Stream> AssetLoader::open_text(std::string_view name)
+std::unique_ptr<khepri::io::Stream> FileAssetLoader::open_text(std::string_view name)
 {
     return open_file(base_path() / "Text", name, {});
 }
 
 std::unique_ptr<khepri::io::Stream>
-AssetLoader::open_file(const fs::path& base_path, std::string_view name_,
-                       std::span<const std::string_view> extensions)
+FileAssetLoader::open_file(const fs::path& base_path, std::string_view name_,
+                           std::span<const std::string_view> extensions)
 {
     if (name_.empty()) {
         return {};
@@ -149,14 +149,14 @@ AssetLoader::open_file(const fs::path& base_path, std::string_view name_,
     return {};
 }
 
-AssetLoader::AssetLayer::AssetLayer(const std::filesystem::path& data_path)
+FileAssetLoader::AssetLayer::AssetLayer(const std::filesystem::path& data_path)
     : m_data_path(data_path), m_megafs(data_path)
 {
 }
 
 std::unique_ptr<khepri::io::Stream>
-AssetLoader::AssetLayer::open_file(const std::filesystem::path&      path,
-                                   std::span<const std::string_view> extensions)
+FileAssetLoader::AssetLayer::open_file(const std::filesystem::path&      path,
+                                       std::span<const std::string_view> extensions)
 {
     const auto& try_open_physical_file =
         [this](const std::filesystem::path& p) -> std::unique_ptr<khepri::io::Stream> {

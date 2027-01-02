@@ -10,6 +10,7 @@
 #include <khepri/application/exceptions.hpp>
 #include <khepri/log/log.hpp>
 #include <khepri/renderer/diligent/renderer.hpp>
+#include <openglyph/assets/file_asset_loader.hpp>
 #include <openglyph/assets/io/string_database.hpp>
 
 #include <cstdlib>
@@ -161,7 +162,7 @@ int main(int argc, const char* argv[])
             LOG.info(" - {}", data_path.string());
         }
 
-        openglyph::AssetLoader asset_loader(std::move(data_paths));
+        openglyph::FileAssetLoader asset_loader(std::move(data_paths));
 
         khepri::application::Window window(APPLICATION_NAME);
 

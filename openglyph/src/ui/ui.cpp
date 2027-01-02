@@ -35,6 +35,10 @@ UserInterface::~UserInterface() = default;
 
 bool UserInterface::handle_event(const khepri::ui::InputEvent& event)
 {
+    // The active dialog can close itself while it handles the event. Share ownership, so that it is
+    // only destroyed once the event has been handled.
+    const auto active_dialog = m_active_dialogs.empty() ? nullptr : m_active_dialogs.back();
+
     const auto scaled_event = scale_event(event);
     return m_canvas.handle_event(scaled_event);
 }

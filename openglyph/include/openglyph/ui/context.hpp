@@ -69,13 +69,13 @@ public:
 private:
     khepri::ui::Canvas&              m_canvas;
     khepri::UIRenderer&              m_ui_renderer;
-    khepri::ui::Renderer::MaterialId m_sprite_material_id;
-    khepri::ui::Renderer::MaterialId m_rect_material_id;
+    khepri::ui::Renderer::MaterialId m_sprite_material_id{khepri::ui::Renderer::INVALID_MATERIAL};
+    khepri::ui::Renderer::MaterialId m_rect_material_id{khepri::ui::Renderer::INVALID_MATERIAL};
     openglyph::AssetCache&           m_asset_cache;
     const openglyph::StringDatabase& m_string_database;
     const StyleStore&                m_style_store;
     MegaTexture                      m_mega_texture;
-    khepri::ui::Renderer::TextureId  m_mega_texture_id;
+    khepri::ui::Renderer::TextureId  m_mega_texture_id{khepri::ui::Renderer::INVALID_TEXTURE};
 
     mutable std::map<std::string, khepri::ui::Frame::TextureSource, khepri::CaseInsensitiveLess>
                                                                                         m_textures;
