@@ -99,20 +99,24 @@ private:
     // Finds the chain of sibling widgets (root to deepest leaf) under the point. The chain is
     // clip- and enabled/visible-filtered. Returns the chain when a widget was found,
     // std::nullopt otherwise.
-    static std::optional<std::vector<Widget*>>
+    static std::optional<std::vector<std::shared_ptr<Widget>>>
     hit_test(std::span<const std::shared_ptr<Widget>> siblings, const Pointi& point,
              Rect clip_rect);
 
-    // Returns the root-to-leaf widget chain for the cursor position, honoring capture.
-    std::vector<Widget*> hover_chain(const Pointi& point);
+    // Returns the root-to-leaf widget chain for the cursor position, honoring capture. The chain
+    // shares ownership, so its widgets stay alive if an event listener removes them from the
+    // canvas.
+    std::vector<std::shared_ptr<Widget>> hover_chain(const Pointi& point);
 
     // Dispatches an event to the widget's on_event only (no capture phase or bubbling).
     void dispatch_direct(Widget& widget, const Event& event);
 
     // Diffs the previous and current hover chains and dispatches out/over/leave/enter, plus a
     // trailing MouseMoveEvent on the new leaf only when pointer_moved is true.
-    void dispatch_cursor_change(const Pointi& position, std::span<Widget* const> old_chain,
-                                std::span<Widget* const> new_chain, bool pointer_moved);
+    void dispatch_cursor_change(const Pointi&                            position,
+                                std::span<const std::shared_ptr<Widget>> old_chain,
+                                std::span<const std::shared_ptr<Widget>> new_chain,
+                                bool                                     pointer_moved);
 
     void send_event(Widget& widget, const Event& event);
 

@@ -54,6 +54,8 @@ TEST_F(ComboboxTest, ClickingAnItemSelectsItAndClosesTheListbox)
     // The dropdown button is the rightmost 20 pixels. The listbox opens below the combobox, with
     // lines of 20 pixels.
     click(190, 10);
+
+    // Picking an item destroys the listbox while the canvas is still sending it the press.
     click(50, 50);
     EXPECT_EQ(m_combobox->selection(), 1);
 
