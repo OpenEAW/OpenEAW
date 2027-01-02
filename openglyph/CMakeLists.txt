@@ -5,7 +5,7 @@ find_package(rapidxml REQUIRED)
 
 add_library(${PROJECT_NAME}
     src/assets/asset_cache.cpp
-    src/assets/asset_loader.cpp
+    src/assets/file_asset_loader.cpp
     src/assets/mega_texture.cpp
     src/assets/string_database.cpp
     src/assets/io/map.cpp

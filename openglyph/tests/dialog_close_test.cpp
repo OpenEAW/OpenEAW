@@ -1,24 +1,20 @@
-#include <khepri/renderer/renderer.hpp>
-#include <khepri/ui/button.hpp>
+#include "fake_asset_loader.hpp"
+#include "stub_renderer.hpp"
+
 #include <khepri/ui/events.hpp>
 
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 #include <openglyph/assets/asset_cache.hpp>
-#include <openglyph/assets/asset_loader.hpp>
 #include <openglyph/assets/string_database.hpp>
 #include <openglyph/ui/ui.hpp>
 
-#include <filesystem>
-#include <fstream>
-#include <memory>
-#include <optional>
-#include <random>
-#include <span>
+#include <array>
+#include <bit>
+#include <cstddef>
+#include <cstdint>
 #include <string>
 #include <string_view>
-#include <utility>
-#include <vector>
 
 using khepri::ui::MouseButton;
 using khepri::ui::MouseButtonAction;
@@ -27,197 +23,183 @@ using openglyph::ui::Dialog;
 using openglyph::ui::DialogController;
 using openglyph::ui::DialogPosition;
 using openglyph::ui::UserInterface;
-using ::testing::ElementsAre;
+using ::testing::InSequence;
+using ::testing::MockFunction;
 
 namespace {
 
-// A renderer that creates nothing and draws nothing.
-class StubRenderer final : public khepri::renderer::Renderer
+constexpr const char* DIALOGS = R"(
+IDD_TEST DIALOGEX 0, 0, 400, 300
+BEGIN
+    PUSHBUTTON "Close", IDC_CLOSE, 0, 0, 100, 20
+END
+)";
+
+constexpr const char* DIALOG_IDS = R"(
+#define IDD_TEST 1
+#define IDC_CLOSE 2
+)";
+
+// A button is as high as its middle texture, so it needs one to be clickable.
+constexpr const char* DIALOG_STYLES = R"(
+<GUIDialogs>
+    <Textures File="textures">
+        <Default>
+            <Button_Middle>button</Button_Middle>
+        </Default>
+    </Textures>
+</GUIDialogs>
+)";
+
+// Creates a mega texture file with a single texture.
+std::string create_mega_texture(std::string_view texture_name, std::uint32_t width,
+                                std::uint32_t height)
 {
-public:
-    [[nodiscard]] khepri::Size render_size() const noexcept override
-    {
-        return {1024, 768};
-    }
-    [[nodiscard]] khepri::Connection
-    add_render_size_listener(const khepri::Slot<void(const khepri::Size&)>& /*listener*/) override
-    {
-        return {};
-    }
-    std::unique_ptr<khepri::renderer::Shader> create_shader(const std::filesystem::path& /*path*/,
-                                                            const ShaderLoader& /*loader*/) override
-    {
-        return {};
-    }
-    std::unique_ptr<khepri::renderer::Material>
-    create_material(const khepri::renderer::MaterialDesc& /*material_desc*/) override
-    {
-        return {};
-    }
-    std::unique_ptr<khepri::renderer::Texture>
-    create_texture(const khepri::renderer::TextureDesc& /*texture_desc*/) override
-    {
-        return {};
-    }
-    std::unique_ptr<khepri::renderer::Mesh>
-    create_mesh(const khepri::renderer::MeshDesc& /*mesh_desc*/) override
-    {
-        return {};
-    }
-    std::unique_ptr<khepri::renderer::RenderPipeline>
-    create_render_pipeline(const khepri::renderer::RenderPipelineDesc& /*desc*/) override
-    {
-        return {};
-    }
-    void set_dynamic_lights(const khepri::renderer::DynamicLightDesc& /*light_desc*/) override {}
-    void clear(ClearFlags /*flags*/) override {}
-    void present() override {}
-    void render_meshes(const khepri::renderer::RenderPipeline& /*render_pipeline*/,
-                       std::span<const khepri::renderer::MeshInstance> /*meshes*/,
-                       const khepri::renderer::Camera& /*camera*/) override
-    {
-    }
-    void render_sprites(const khepri::renderer::RenderPipeline& /*render_pipeline*/,
-                        std::span<const khepri::renderer::Sprite> /*sprites*/,
-                        const khepri::renderer::Material& /*material*/,
-                        std::span<const khepri::renderer::Material::Param> /*params*/,
-                        std::optional<khepri::Rect> /*scissor_rect*/) override
-    {
-    }
+    constexpr std::size_t NAME_SIZE = 64;
+
+    // The name is padded with zeroes
+    std::string name(texture_name);
+    name.resize(NAME_SIZE);
+
+    std::string data;
+    const auto  append_uint32 = [&](std::uint32_t value) {
+        const auto bytes = std::bit_cast<std::array<char, sizeof value>>(value);
+        data.append(bytes.data(), bytes.size());
+    };
+
+    append_uint32(1); // number of textures
+    data.append(name);
+    append_uint32(0); // x
+    append_uint32(0); // y
+    append_uint32(width);
+    append_uint32(height);
+    data.push_back('\0'); // has alpha
+    return data;
+}
+
+using MockEvent = MockFunction<void()>;
+
+// What happens to a dialog's controller.
+struct MockDialogEvents
+{
+    MockEvent activated;
+    MockEvent deactivated;
+    MockEvent close_returned;
+    MockEvent destroyed;
 };
 
-class RecordingController;
-
-// What the controllers in a test report about themselves.
-struct Record
-{
-    std::vector<std::string> log;
-    RecordingController*     active{nullptr};
-};
-
-// A controller that records what happens to it.
-class RecordingController final : public DialogController
+// A controller that reports what happens to it, and closes its dialog when its button is clicked.
+class RecordingDialogController final : public DialogController
 {
 public:
     static constexpr std::string_view RESOURCE_NAME   = "IDD_TEST";
     static constexpr DialogPosition   DIALOG_POSITION = DialogPosition::top_left;
 
-    RecordingController(Dialog& dialog, std::string name, Record& record)
-        : DialogController(dialog), m_name(std::move(name)), m_record(record)
+    RecordingDialogController(Dialog& dialog_, MockDialogEvents& events)
+        : DialogController(dialog_), m_events(events)
     {
+        dialog().on_button("IDC_CLOSE", [this] {
+            dialog().close();
+            // The controller must still be able to use its own members after closing its dialog.
+            m_events.close_returned.Call();
+        });
     }
-    ~RecordingController() override
+    ~RecordingDialogController() override
     {
-        m_record.log.push_back(m_name + ":destroyed");
+        m_events.destroyed.Call();
     }
 
-    RecordingController(const RecordingController&)            = delete;
-    RecordingController(RecordingController&&)                 = delete;
-    RecordingController& operator=(const RecordingController&) = delete;
-    RecordingController& operator=(RecordingController&&)      = delete;
+    RecordingDialogController(const RecordingDialogController&)            = delete;
+    RecordingDialogController(RecordingDialogController&&)                 = delete;
+    RecordingDialogController& operator=(const RecordingDialogController&) = delete;
+    RecordingDialogController& operator=(RecordingDialogController&&)      = delete;
 
     void on_activated() override
     {
-        m_record.active = this;
-        m_record.log.push_back(m_name + ":activated");
+        m_events.activated.Call();
     }
     void on_deactivated() override
     {
-        m_record.log.push_back(m_name + ":deactivated");
-    }
-
-    void close()
-    {
-        dialog().close();
-        // The controller must still be able to use its own members after closing its dialog.
-        m_record.log.push_back(m_name + ":close returned");
+        m_events.deactivated.Call();
     }
 
 private:
-    std::string m_name;
-    Record&     m_record;
+    MockDialogEvents& m_events;
 };
 
 class DialogCloseTest : public ::testing::Test
 {
 protected:
-    void SetUp() override
+    void open_dialog(MockDialogEvents& events)
     {
-        // Tests can run in parallel, so each test run gets its own directory.
-        m_data_path = std::filesystem::path(::testing::TempDir()) /
-                      ("dialog_close_" + std::to_string(std::random_device{}()));
-        write_resource("GUIDialog\\GUIDialogs.rc",
-                       "IDD_TEST DIALOGEX 0, 0, 400, 300\nBEGIN\nEND\n");
-        write_resource("GUIDialog\\Resource.h", "#define IDD_TEST 1\n");
-
-        m_asset_loader.emplace(std::vector<std::filesystem::path>{m_data_path});
-        m_asset_cache.emplace(*m_asset_loader, m_renderer);
-        m_ui.emplace(*m_asset_loader, *m_asset_cache, m_string_database, m_renderer);
+        m_ui.activate_dialog<RecordingDialogController>(events);
     }
 
-    void TearDown() override
-    {
-        m_ui.reset();
-        std::filesystem::remove_all(m_data_path);
-    }
-
-    void open_dialog(const std::string& name)
-    {
-        m_ui->activate_dialog<RecordingController>(name, m_record);
-    }
-
-    // Clicks a button that closes the active dialog.
+    // Clicks the close button of the active dialog.
     void click_close()
     {
-        const auto button = std::make_shared<khepri::ui::Button>(khepri::ui::Layout::fill());
-        button->add_click_listener([this] { m_record.active->close(); });
-        m_ui->canvas().add(button);
-
-        // The button fills the canvas, so any position hits it.
         for (const auto action : {MouseButtonAction::pressed, MouseButtonAction::released}) {
-            m_ui->handle_event(MouseButtonEvent{{10, 10}, MouseButton::left, action, {}});
+            m_ui.handle_event(MouseButtonEvent{{10, 10}, MouseButton::left, action, {}});
         }
     }
 
-    Record                                m_record;
-    StubRenderer                          m_renderer;
-    openglyph::StringDatabase             m_string_database;
-    std::optional<openglyph::AssetLoader> m_asset_loader;
-    std::optional<openglyph::AssetCache>  m_asset_cache;
-    std::optional<UserInterface>          m_ui;
+    // Dialogs that are still open report their destruction when the UI is destroyed, so these must
+    // outlive it.
+    MockDialogEvents m_first;
+    MockDialogEvents m_second;
+    MockEvent        m_click_handled;
 
-private:
-    void write_resource(std::string_view name, std::string_view text) const
-    {
-        const auto path = m_data_path / "Data" / "Resources" / name;
-        std::filesystem::create_directories(path.parent_path());
-        std::ofstream(path, std::ios::binary) << text;
-    }
-
-    std::filesystem::path m_data_path;
+    openglyph::test::FakeAssetLoader m_asset_loader{{
+        {"GUIDialogs.xml", DIALOG_STYLES},
+        {"GUIDialog\\GUIDialogs.rc", DIALOGS},
+        {"GUIDialog\\Resource.h", DIALOG_IDS},
+        {"textures.mtd", create_mega_texture("button", 1, 20)},
+    }};
+    openglyph::test::StubRenderer    m_renderer;
+    openglyph::AssetCache            m_asset_cache{m_asset_loader, m_renderer};
+    openglyph::StringDatabase        m_string_database;
+    UserInterface m_ui{m_asset_loader, m_asset_cache, m_string_database, m_renderer};
 };
 
 TEST_F(DialogCloseTest, DialogOutlivesTheClickThatClosesIt)
 {
-    open_dialog("menu");
-    m_record.log.clear();
+    const InSequence sequence;
+    EXPECT_CALL(m_first.activated, Call());
+    EXPECT_CALL(m_first.deactivated, Call());
+    EXPECT_CALL(m_first.close_returned, Call());
+    EXPECT_CALL(m_first.destroyed, Call());
+    EXPECT_CALL(m_click_handled, Call());
 
+    open_dialog(m_first);
     click_close();
-    EXPECT_THAT(m_record.log,
-                ElementsAre("menu:deactivated", "menu:close returned", "menu:destroyed"));
-    EXPECT_FALSE(m_ui->has_active_dialogs());
+    m_click_handled.Call();
+    EXPECT_FALSE(m_ui.has_active_dialogs());
 }
 
 TEST_F(DialogCloseTest, ClosingTheTopDialogActivatesTheOneBelow)
 {
-    open_dialog("lower");
-    open_dialog("upper");
-    m_record.log.clear();
+    const InSequence sequence;
+    EXPECT_CALL(m_first.activated, Call());
+    EXPECT_CALL(m_first.deactivated, Call());
+    EXPECT_CALL(m_second.activated, Call());
+    EXPECT_CALL(m_second.deactivated, Call());
+    EXPECT_CALL(m_first.activated, Call());
+    EXPECT_CALL(m_second.close_returned, Call());
+    EXPECT_CALL(m_second.destroyed, Call());
+    EXPECT_CALL(m_click_handled, Call());
+    EXPECT_CALL(m_first.deactivated, Call());
+    EXPECT_CALL(m_first.close_returned, Call());
+    EXPECT_CALL(m_first.destroyed, Call());
 
+    open_dialog(m_first);
+    open_dialog(m_second);
     click_close();
-    EXPECT_THAT(m_record.log, ElementsAre("upper:deactivated", "lower:activated",
-                                          "upper:close returned", "upper:destroyed"));
-    EXPECT_TRUE(m_ui->has_active_dialogs());
+    m_click_handled.Call();
+    EXPECT_TRUE(m_ui.has_active_dialogs());
+
+    // The dialog below must receive input again
+    click_close();
+    EXPECT_FALSE(m_ui.has_active_dialogs());
 }
 
 } // namespace

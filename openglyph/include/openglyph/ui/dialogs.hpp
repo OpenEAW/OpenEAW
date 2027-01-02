@@ -95,7 +95,7 @@ using ControlDefinition =
 
 struct DialogDefinition
 {
-    int          id;
+    int          id{-1};
     std::string  name;
     khepri::Size size;
     std::string  title;
