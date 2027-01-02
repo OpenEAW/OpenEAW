@@ -53,8 +53,7 @@ Context::Context(khepri::ui::Canvas& canvas, khepri::UIRenderer& ui_renderer,
     } catch (const std::exception& e) {
         LOG.error("cannot load UI texture: {}", e.what());
 
-        m_mega_texture    = {};
-        m_mega_texture_id = khepri::ui::Renderer::INVALID_TEXTURE;
+        m_mega_texture = {};
     }
 
     if (const auto* sprite_material = m_asset_cache.get_material("GUI_Sprite")) {

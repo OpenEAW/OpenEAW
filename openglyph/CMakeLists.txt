@@ -52,3 +52,25 @@ target_include_directories(${PROJECT_NAME}
 )
 
 add_library(openglyph::openglyph ALIAS OpenGlyph)
+
+#
+# Tests
+#
+include(CTest)
+if (BUILD_TESTING)
+    find_package(GTest REQUIRED)
+
+    include(GoogleTest)
+
+    add_executable(${PROJECT_NAME}Tests
+        tests/dialog_close_test.cpp
+    )
+
+    target_link_libraries(${PROJECT_NAME}Tests
+        PRIVATE
+            ${PROJECT_NAME}
+            GTest::gmock_main
+    )
+
+    gtest_discover_tests(${PROJECT_NAME}Tests)
+endif()
