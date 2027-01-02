@@ -1,9 +1,11 @@
 #include <khepri/exceptions.hpp>
 #include <khepri/ui/canvas.hpp>
+#include <khepri/utility/ranges.hpp>
 #include <khepri/utility/scope.hpp>
 
 #include <algorithm>
 #include <cassert>
+#include <ranges>
 
 namespace khepri::ui {
 
@@ -130,6 +132,12 @@ void Canvas::on_mouse_button(const MouseButtonEvent& event)
     if (chain.empty()) {
         return;
     }
+
+    // Keep the clicked widgets alive until the click is handled. A listener may remove them from
+    // the canvas, as a combobox does with its listbox when an item is picked.
+    const auto chain_owners =
+        chain | std::views::transform([](Widget* widget) { return widget->shared_from_this(); }) |
+        khepri::ranges::to<std::vector>();
 
     Widget* widget = chain.back();
     if (event.action == khepri::ui::MouseButtonAction::pressed) {
